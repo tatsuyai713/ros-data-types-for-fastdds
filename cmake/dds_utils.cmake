@@ -9,15 +9,22 @@ macro(COMPILE_IDL _idl_file)
     get_filename_component(_idl_parent_dir_name "${_idl_dir}" NAME)
     get_filename_component(_idl_grand_parent_dir_name "${_idl_parent_dir}" NAME)
     set(_workingdir ${CMAKE_CURRENT_BINARY_DIR}/${_idl_grand_parent_dir_name}/${_idl_parent_dir_name})
-	configure_file(${_idl_file} ${_workingdir}/${_idl}.idl COPYONLY)
+    configure_file(${_idl_file} ${_workingdir}/${_idl}.idl COPYONLY)
     message(STATUS "Doing initial compile for ${_idl_file}")
-    execute_process(COMMAND fastddsgen ${_idl}.idl  -I ${_idl_dir} -I ${_idl_grand_parent_dir} -d ${_workingdir} -typeros2 -replace -cs
-                    WORKING_DIRECTORY ${_workingdir}
-                    INPUT_FILE ${_idl}.idl
-                    )
+    execute_process(
+        COMMAND fastddsgen ${_idl}.idl -I ${_idl_dir} -I ${_idl_grand_parent_dir} -d ${_workingdir} -typeros2 -replace -cs
+        WORKING_DIRECTORY ${_workingdir}
+        RESULT_VARIABLE _fastddsgen_rc
+        OUTPUT_VARIABLE _fastddsgen_out
+        ERROR_VARIABLE _fastddsgen_err
+    )
+    if(NOT _fastddsgen_rc EQUAL 0)
+        message(FATAL_ERROR "fastddsgen failed (${_fastddsgen_rc}) on ${_idl_file}:\n${_fastddsgen_out}\n${_fastddsgen_err}")
+    endif()
 endmacro(COMPILE_IDL)
 
 macro(COMPILE_IDL_FILES)
+    file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/update_headers_done")
     set(idl_srcs)
     foreach(idl ${ARGN})
         COMPILE_IDL(${idl})
@@ -32,7 +39,8 @@ function(FILTER_FASTDDS_GENERATED_SOURCES output_var)
         file(RELATIVE_PATH idl_rel_dir "${CMAKE_CURRENT_SOURCE_DIR}" "${idl_dir}")
         list(APPEND valid_generated_sources
             "${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}/${idl_rel_dir}/${idl_name}.cxx"
-            "${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}/${idl_rel_dir}/${idl_name}PubSubTypes.cxx")
+            "${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}/${idl_rel_dir}/${idl_name}PubSubTypes.cxx"
+            "${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}/${idl_rel_dir}/${idl_name}TypeObjectSupport.cxx")
     endforeach()
 
     set(filtered_sources)

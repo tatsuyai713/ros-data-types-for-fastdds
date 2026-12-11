@@ -4,7 +4,7 @@ project(fixedsized_msgs VERSION 1.0.0 LANGUAGES CXX)
 
 include(${PROJECT_SOURCE_DIR}/../../cmake/dds_utils.cmake)
 
-set(CMAKE_CXX_STANDARD 14)
+set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-error=deprecated-declarations -Wno-error=unused-result -Wnon-virtual-dtor -ggdb -MMD -MP -fPIC -fno-strict-aliasing -Wall -W -Wpointer-arith -D_GNU_SOURCE")
@@ -28,6 +28,7 @@ add_custom_command(
     OUTPUT update_headers_done
     COMMAND ${CMAKE_COMMAND} -E echo "Running update_headers.sh"
     COMMAND ${CMAKE_COMMAND} -E env bash ${PROJECT_SOURCE_DIR}/../../scripts/update_headers.sh
+    COMMAND ${CMAKE_COMMAND} -E touch ${CMAKE_CURRENT_BINARY_DIR}/update_headers_done
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     COMMENT "Updating header files"
     VERBATIM
@@ -43,7 +44,7 @@ add_dependencies(fixedsized_msgs fixedsized_msgs_CompileIDLFiles)
 
 include_directories("${CMAKE_CURRENT_BINARY_DIR}" ${PROJECT_BINARY_DIR})
 
-if(DEFINED USE_FASTDDS3)
+if(TARGET fastdds OR DEFINED USE_FASTDDS3)
     target_link_libraries(fixedsized_msgs LINK_PUBLIC ${LWRCL_ALLOW_MULTIPLE_DEFINITION_LINK_FLAG} fastdds fastcdr)
 else()
     target_link_libraries(fixedsized_msgs LINK_PUBLIC ${LWRCL_ALLOW_MULTIPLE_DEFINITION_LINK_FLAG} fastrtps fastcdr)
