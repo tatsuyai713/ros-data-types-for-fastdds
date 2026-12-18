@@ -219,9 +219,45 @@ def _patch_fastdds_class_body(body: str) -> Tuple[str, List[str]]:
     return new_body, field_names
 
 
+def _default_special_members(body: str, class_name: str) -> str:
+    """Replace the member-wise constructors, destructor and assignments that
+    fastddsgen writes out by hand with `= default`.
+
+    The generated bodies only copy or move each member, so `= default` keeps
+    their meaning. It also makes a struct whose members are all trivially
+    copyable (numbers, enums, std::array of them, nested such structs) itself
+    trivially copyable, which lets lwrcl place fixed-size messages directly in
+    shared memory on every backend. Unions keep their generated code because
+    they manage the active member themselves.
+    """
+    if re.search(r'\bm__d\b|\bselected_member_\b', body):
+        return body
+    n = re.escape(class_name)
+    sig = re.compile(
+        r'eProsima_user_DllExport\s+(?:'
+        + n + r'\s*&\s*operator\s*=\s*\(\s*(?:const\s+' + n + r'\s*&|' + n + r'\s*&&)\s*\w*\s*\)'
+        + r'|~?' + n + r'\s*\(\s*(?:const\s+' + n + r'\s*&\s*\w*|' + n + r'\s*&&\s*\w*)?\s*\)'
+        + r')\s*(?:noexcept\s*)?(?=\{)'
+    )
+    out: List[str] = []
+    pos = 0
+    while True:
+        m = sig.search(body, pos)
+        if not m:
+            break
+        close = _find_matching_brace(body, m.end())
+        if close < 0:
+            break
+        out.append(body[pos:m.end()].rstrip() + ' = default;')
+        pos = close + 1
+    out.append(body[pos:])
+    return ''.join(out)
+
+
 def _patch_fastdds_header(path: Path) -> List[Tuple[str, List[str]]]:
     """Patch all classes in a fastddsgen *.h / *_fastdds.hpp / *.hpp file."""
     text = path.read_text()
+    original = text
     results: List[Tuple[str, List[str]]] = []
 
     pos = 0
@@ -243,13 +279,15 @@ def _patch_fastdds_header(path: Path) -> List[Tuple[str, List[str]]]:
 
         body = text[body_open + 1: body_close]
         new_body, field_names = _patch_fastdds_class_body(body)
-        if field_names:
+        new_body = _default_special_members(new_body, class_name)
+        if new_body != body:
             text = text[:body_open + 1] + new_body + text[body_close:]
             body_close = body_open + 1 + len(new_body)
+        if field_names:
             results.append((class_name, field_names))
         pos = body_close + 1
 
-    if results:
+    if text != original:
         path.write_text(text)
     return results
 
