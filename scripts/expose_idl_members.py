@@ -386,6 +386,12 @@ def patch_fastdds_dir(root: Path) -> int:
 
     # Second pass: rewrite companion files (PubSubTypes, CdrAux.ipp, TypeObjectSupport, etc.)
     if class_to_fields:
+        # Keep the original substitution order for overlapping names, but only
+        # run the per-field regexes for identifiers used by this file.
+        field_order = {name: i for i, name in enumerate(all_fields)}
+        # Include chained members, e.g. data.m_data().field() may become
+        # data.data.field() during the rewrite.
+        member_access = re.compile(r'(?:->|\.)(\w+)')
         targets: List[Path] = []
         for ext in ('*.h', '*.hpp', '*.ipp', '*.cxx', '*.cpp'):
             targets.extend(root.rglob(ext))
@@ -395,14 +401,26 @@ def patch_fastdds_dir(root: Path) -> int:
             except Exception:
                 continue
             new = txt
-            for cname, fields in class_to_fields.items():
-                for f in fields:
-                    new = re.sub(
-                        r'\b' + re.escape(cname) + r'::m_' + re.escape(f) + r'\b',
-                        cname + '::' + f,
-                        new,
-                    )
-            for f in all_fields:
+            if '::m_' in new:
+                for cname, fields in class_to_fields.items():
+                    if cname + '::m_' not in new:
+                        continue
+                    for f in fields:
+                        new = re.sub(
+                            r'\b' + re.escape(cname) + r'::m_' + re.escape(f) + r'\b',
+                            cname + '::' + f,
+                            new,
+                        )
+            referenced: Set[str] = set()
+            if 'data.' in new or 'data->' in new:
+                for name in member_access.findall(new):
+                    referenced.add(name)
+                    # A field may itself start with m_. Removing a generated
+                    # prefix can expose another matching accessor.
+                    while name.startswith('m_'):
+                        name = name[2:]
+                        referenced.add(name)
+            for f in sorted(referenced & all_fields, key=field_order.__getitem__):
                 new = re.sub(
                     r'(\bdata(?:->|\.))m_' + re.escape(f) + r'\b',
                     r'\g<1>' + f,
